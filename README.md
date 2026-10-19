@@ -41,6 +41,14 @@ scripts/install-autostart.sh
 
 This installs a systemd user service that starts the server at every login and restarts it if it crashes. To have it up even before anyone logs in, additionally run `loginctl enable-linger $USER` once. Remove everything with `scripts/uninstall-autostart.sh`.
 
+## Hosting it on AWS (serverless)
+
+The same code runs as a single Lambda function behind CloudFront, with the JSON cache in S3 instead of data/. `sma_tqqq/aws.py` is the handler (`sma_tqqq.aws.handler`); setting `SMA_TQQQ_S3_BUCKET` switches the cache to that bucket (boto3 is imported only in that mode, so the local app stays dependency free).
+
+One time setup, all within the free tier at hobby traffic: a private S3 bucket for the cache, an IAM role with basic execution plus GetObject and PutObject on that bucket, the function itself (python3.12, 256 MB, 60 s timeout, the env var above), a function URL with AWS_IAM auth, and a CloudFront distribution whose origin is that function URL with an origin access control signing requests, granted lambda:InvokeFunctionUrl for the distribution. After that, every code change ships with `scripts/deploy-aws.sh`.
+
+Abuse protection is layered so a refresh spammer can neither run up the bill nor get the data API blocked: CloudFront caches every path for 5 minutes and its cache policy drops query strings, so `?refresh=1` never reaches the function (the public handler never forces a refetch anyway, and the page hides the refresh link); reserved concurrency caps the function at 2 parallel runs; and the function URL rejects anything not signed by CloudFront. The upstream APIs see at most one short fetch burst per cache expiry no matter the traffic. AWS has no hard spending cap, so a monthly budget with email alerts covers the rest.
+
 ## Configuration
 
 Copy `.env.example` to `.env` (gitignored) and edit as needed. Everything is optional; defaults are shown.
@@ -51,6 +59,7 @@ Copy `.env.example` to `.env` (gitignored) and edit as needed. Everything is opt
 | SMA_TQQQ_PORT | 8742 | Port the dashboard serves on. |
 | SMA_TQQQ_HISTORY_TTL_MINUTES | 30 | How long fetched daily history is reused before refetching. |
 | SMA_TQQQ_QUOTE_TTL_SECONDS | 120 | How long live quotes are reused before refetching. |
+| SMA_TQQQ_S3_BUCKET | (empty) | When set, the JSON cache lives in this S3 bucket instead of data/. Used by the Lambda deployment. |
 
 There are no secrets in this project; the .env exists so ports and hosts never need to be committed, and so any future sensitive values have a home that git ignores.
 
@@ -64,7 +73,7 @@ There are no secrets in this project; the .env exists so ports and hosts never n
 
 ## How data is handled
 
-Fetched history and quotes are cached as JSON under `data/`, which is gitignored along with `.env`; nothing fetched is ever committed. The decade of history used by the backtest refreshes daily, and the fixed 2000 era series from FRED is fetched once and kept. If a fetch fails, the page serves the cached data and shows a warning banner with the age of the last good fetch.
+Fetched history and quotes are cached as JSON under `data/` (or the S3 bucket when deployed on AWS), which is gitignored along with `.env`; nothing fetched is ever committed. The decade of history used by the backtest refreshes daily, and the fixed 2000 era series from FRED is fetched once and kept. If a fetch fails, the page serves the cached data and shows a warning banner with the age of the last good fetch.
 
 ## Project layout
 

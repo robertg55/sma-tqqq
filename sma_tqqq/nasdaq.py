@@ -86,21 +86,57 @@ def fetch_quote(symbol, assetclass):
     }
 
 
-def cached(name, ttl_seconds, fetcher, force=False):
-    path = config.data_dir() / (name + ".json")
-    now = time.time()
-    old = None
-    if path.exists():
+_s3_client = None
+
+
+def _s3():
+    global _s3_client
+    if _s3_client is None:
+        import boto3
+        _s3_client = boto3.client("s3")
+    return _s3_client
+
+
+def _load_cache(name):
+    bucket = config.s3_bucket()
+    if bucket:
         try:
-            old = json.loads(path.read_text())
+            obj = _s3().get_object(Bucket=bucket, Key=name + ".json")
+            return json.loads(obj["Body"].read())
         except Exception:
-            old = None
+            return None
+    path = config.data_dir() / (name + ".json")
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text())
+    except Exception:
+        return None
+
+
+def _store_cache(name, blob):
+    body = json.dumps(blob)
+    bucket = config.s3_bucket()
+    if bucket:
+        try:
+            _s3().put_object(Bucket=bucket, Key=name + ".json",
+                             Body=body.encode(), ContentType="application/json")
+        except Exception:
+            pass
+        return
+    path = config.data_dir() / (name + ".json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body)
+
+
+def cached(name, ttl_seconds, fetcher, force=False):
+    now = time.time()
+    old = _load_cache(name)
     if old and not force and now - old.get("fetched_at", 0) < ttl_seconds:
         return old["payload"], {"fetched_at": old["fetched_at"], "stale": False, "error": None}
     try:
         payload = fetcher()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"fetched_at": now, "payload": payload}))
+        _store_cache(name, {"fetched_at": now, "payload": payload})
         return payload, {"fetched_at": now, "stale": False, "error": None}
     except Exception as e:
         if old:

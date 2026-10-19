@@ -76,7 +76,7 @@ footer a{color:var(--ink2)}
 <header>
   <h1>SMA-TQQQ</h1>
   <span class="meta">rendered $now UTC &middot; market $market &middot;
-    <a href="/?refresh=1">refresh data now</a> &middot; <a href="/api/status">json</a></span>
+    $refresh_link<a href="/api/status">json</a></span>
 </header>
 $stale_html
 $banners_html
@@ -345,7 +345,7 @@ def _dotcom_section(dc, prefixes):
     return out + _chart_block("dc", "Wealth through the full replay (log scale)", ch["lines"], ch["built"], extra)
 
 
-def render(s, meta):
+def render(s, meta, show_refresh=True):
     tq = s["tqqq"]
     t2 = s["tqqq_5218"]
     live = s["live"]
@@ -431,6 +431,7 @@ def render(s, meta):
     return PAGE.substitute(
         now=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
         market=html.escape((live or {}).get("market") or "unknown"),
+        refresh_link='<a href="/?refresh=1">refresh data now</a> &middot; ' if show_refresh else "",
         stale_html=stale_html,
         banners_html="\n".join(banners),
         explain_html=EXPLAIN,

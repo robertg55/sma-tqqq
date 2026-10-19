@@ -82,6 +82,57 @@ def gather(force=False):
     return s, meta
 
 
+def build_status(force=False):
+    s, meta = gather(force)
+    out = {k: v for k, v in s.items() if k not in ("chart_series", "charts")}
+    for k in ("backtest", "dotcom"):
+        if isinstance(out.get(k), dict):
+            out[k] = {kk: vv for kk, vv in out[k].items()
+                      if kk not in ("series", "chart", "price_series", "chart_tq")}
+    out["meta"] = meta
+    return json.dumps(out, indent=2)
+
+
+def build_page(force=False, show_refresh=True):
+    s, meta = gather(force)
+    dates = [d for d, _, _, _ in s["chart_series"]]
+    lines = [
+        ("TQQQ", "--s1", [c for _, c, _, _ in s["chart_series"]]),
+        ("SMA5", "--s2", [a for _, _, a, _ in s["chart_series"]]),
+        ("SMA218", "--s3", [b for _, _, _, b in s["chart_series"]]),
+    ]
+    s["charts"] = [
+        ("tq", "The signal: TQQQ close vs its 5 and 218 day averages, last %d sessions" % len(dates),
+         lines, chart.build("tq", dates, lines)),
+    ]
+    for key, prefix in (("backtest", "bt"), ("dotcom", "dc")):
+        sec = s.get(key) or {}
+        if sec.get("available"):
+            ser = sec["series"]
+            eq_lines = [
+                ("Hold TQQQ", "--s1", ser["hold"]),
+                ("5/218 signal", "--s3", ser["sig2"]),
+            ]
+            sec["chart"] = {
+                "lines": eq_lines,
+                "built": chart.build(prefix, ser["dates"], eq_lines, log=True),
+            }
+    dc = s.get("dotcom") or {}
+    if dc.get("available") and dc.get("price_series"):
+        ps = dc["price_series"]
+        mark = (ps["boundary"], "today = the 2000 peak")
+        tlines = [
+            ("TQQQ", "--s1", ps["tqqq"]["close"]),
+            ("SMA5", "--s2", ps["tqqq"]["sma5"]),
+            ("SMA218", "--s3", ps["tqqq"]["sma218"]),
+        ]
+        dc["chart_tq"] = {
+            "lines": tlines,
+            "built": chart.build("dct", ps["tqqq"]["dates"], tlines, mark=mark),
+        }
+    return web.render(s, meta, show_refresh)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "sma-tqqq"
 
@@ -101,52 +152,9 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/healthz":
                 self._send(200, "ok", "text/plain; charset=utf-8")
             elif url.path == "/api/status":
-                s, meta = gather(force)
-                out = {k: v for k, v in s.items() if k not in ("chart_series", "charts")}
-                for k in ("backtest", "dotcom"):
-                    if isinstance(out.get(k), dict):
-                        out[k] = {kk: vv for kk, vv in out[k].items()
-                                  if kk not in ("series", "chart", "price_series", "chart_tq")}
-                out["meta"] = meta
-                self._send(200, json.dumps(out, indent=2), "application/json")
+                self._send(200, build_status(force), "application/json")
             elif url.path == "/":
-                s, meta = gather(force)
-                dates = [d for d, _, _, _ in s["chart_series"]]
-                lines = [
-                    ("TQQQ", "--s1", [c for _, c, _, _ in s["chart_series"]]),
-                    ("SMA5", "--s2", [a for _, _, a, _ in s["chart_series"]]),
-                    ("SMA218", "--s3", [b for _, _, _, b in s["chart_series"]]),
-                ]
-                s["charts"] = [
-                    ("tq", "The signal: TQQQ close vs its 5 and 218 day averages, last %d sessions" % len(dates),
-                     lines, chart.build("tq", dates, lines)),
-                ]
-                for key, prefix in (("backtest", "bt"), ("dotcom", "dc")):
-                    sec = s.get(key) or {}
-                    if sec.get("available"):
-                        ser = sec["series"]
-                        eq_lines = [
-                            ("Hold TQQQ", "--s1", ser["hold"]),
-                            ("5/218 signal", "--s3", ser["sig2"]),
-                        ]
-                        sec["chart"] = {
-                            "lines": eq_lines,
-                            "built": chart.build(prefix, ser["dates"], eq_lines, log=True),
-                        }
-                dc = s.get("dotcom") or {}
-                if dc.get("available") and dc.get("price_series"):
-                    ps = dc["price_series"]
-                    mark = (ps["boundary"], "today = the 2000 peak")
-                    tlines = [
-                        ("TQQQ", "--s1", ps["tqqq"]["close"]),
-                        ("SMA5", "--s2", ps["tqqq"]["sma5"]),
-                        ("SMA218", "--s3", ps["tqqq"]["sma218"]),
-                    ]
-                    dc["chart_tq"] = {
-                        "lines": tlines,
-                        "built": chart.build("dct", ps["tqqq"]["dates"], tlines, mark=mark),
-                    }
-                self._send(200, web.render(s, meta), "text/html; charset=utf-8")
+                self._send(200, build_page(force), "text/html; charset=utf-8")
             else:
                 self._send(404, "not found", "text/plain; charset=utf-8")
         except Exception as e:

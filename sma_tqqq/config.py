@@ -42,3 +42,7 @@ def quote_ttl_seconds():
 
 def data_dir():
     return Path(os.environ.get("SMA_TQQQ_DATA_DIR", str(ROOT / "data")))
+
+
+def alphavantage_key():
+    return os.environ.get("SMA_TQQQ_ALPHAVANTAGE_KEY", "").strip()

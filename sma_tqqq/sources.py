@@ -1,0 +1,77 @@
+"""Picks a working market data source and owns the file cache.
+
+Yahoo is tried first, Nasdaq second (it rejects scripts since Dec 2026 but
+costs only seconds to try and may come back). When every source fails, a
+short cooldown makes later fetches in the same process fail instantly, so
+the page renders from stale cache in moments instead of stacking timeouts.
+"""
+
+import json
+import time
+
+from . import alphavantage, config, nasdaq, yahoo
+
+
+class FetchError(RuntimeError):
+    pass
+
+
+COOLDOWN_SECONDS = 120
+_cooldown_until = 0.0
+
+
+def _attempt(tries):
+    global _cooldown_until
+    now = time.time()
+    if now < _cooldown_until:
+        raise FetchError(
+            "all market data sources failed in the last %d seconds; serving cache"
+            % COOLDOWN_SECONDS)
+    errors = []
+    for name, fn in tries:
+        try:
+            result = fn()
+            return result
+        except Exception as e:
+            errors.append("%s: %s" % (name, e))
+    _cooldown_until = time.time() + COOLDOWN_SECONDS
+    raise FetchError(" | ".join(errors))
+
+
+def fetch_history(symbol, assetclass, days_back=1100):
+    tries = [("yahoo", lambda: yahoo.fetch_history(symbol, days_back))]
+    if config.alphavantage_key():
+        tries.append(("alphavantage", lambda: alphavantage.fetch_history(symbol, days_back)))
+    tries.append(("nasdaq", lambda: nasdaq.fetch_history(symbol, assetclass, days_back)))
+    return _attempt(tries)
+
+
+def fetch_quote(symbol, assetclass):
+    tries = [("yahoo", lambda: yahoo.fetch_quote(symbol))]
+    if config.alphavantage_key():
+        tries.append(("alphavantage", lambda: alphavantage.fetch_quote(symbol)))
+    tries.append(("nasdaq", lambda: nasdaq.fetch_quote(symbol, assetclass)))
+    return _attempt(tries)
+
+
+def cached(name, ttl_seconds, fetcher, force=False):
+    """Serves from the file cache while fresh; falls back to stale on failure."""
+    path = config.data_dir() / (name + ".json")
+    now = time.time()
+    old = None
+    if path.exists():
+        try:
+            old = json.loads(path.read_text())
+        except Exception:
+            old = None
+    if old and not force and now - old.get("fetched_at", 0) < ttl_seconds:
+        return old["payload"], {"fetched_at": old["fetched_at"], "stale": False, "error": None}
+    try:
+        payload = fetcher()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"fetched_at": now, "payload": payload}))
+        return payload, {"fetched_at": now, "stale": False, "error": None}
+    except Exception as e:
+        if old:
+            return old["payload"], {"fetched_at": old.get("fetched_at", 0), "stale": True, "error": str(e)}
+        raise

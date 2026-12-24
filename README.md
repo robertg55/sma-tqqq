@@ -1,6 +1,12 @@
 # sma-tqqq
 
-A tiny local web dashboard for a moving average long/flat signal on TQQQ. It runs on your own machine, fetches fresh data from Nasdaq's public API whenever you open the page, and tells you plainly: in market (hold or buy TQQQ) or out (sell, sit in cash). No accounts, no API keys, no database, no third party services beyond the public quote API, and zero Python dependencies.
+A tiny web dashboard for a moving average long/flat signal on TQQQ. It runs on your own machine (or as an AWS Lambda behind CloudFront, see below), fetches fresh data whenever you open the page, and tells you plainly: in market (hold or buy TQQQ) or out (sell, sit in cash). No accounts, no database, no required API keys, and zero Python dependencies.
+
+## Data sources
+
+Quotes and daily closes come from Yahoo Finance's public chart API first. Nasdaq's API, the original source, started rejecting all non-browser clients in mid-December 2026; it stays as a last-resort fallback in case it comes back. Every fetch fails fast (seconds, not minutes), and when every source is down the page still renders instantly from the last good data with a stale warning, instead of hanging.
+
+Optionally, set `SMA_TQQQ_ALPHAVANTAGE_KEY` (free key from [alphavantage.co](https://www.alphavantage.co/support/#api-key), 25 requests/day is plenty here) and Alpha Vantage slots in between the two as a keyed, script-friendly backup. The 2000-era series for the crash replay still come from FRED.
 
 ## The rule it implements
 
@@ -51,6 +57,8 @@ Copy `.env.example` to `.env` (gitignored) and edit as needed. Everything is opt
 | SMA_TQQQ_PORT | 8742 | Port the dashboard serves on. |
 | SMA_TQQQ_HISTORY_TTL_MINUTES | 30 | How long fetched daily history is reused before refetching. |
 | SMA_TQQQ_QUOTE_TTL_SECONDS | 120 | How long live quotes are reused before refetching. |
+| SMA_TQQQ_DATA_DIR | ./data | Where fetched data is cached. |
+| SMA_TQQQ_ALPHAVANTAGE_KEY | (unset) | Optional Alpha Vantage key, used as a backup data source. |
 
 There are no secrets in this project; the .env exists so ports and hosts never need to be committed, and so any future sensitive values have a home that git ignores.
 
@@ -78,3 +86,22 @@ data/               local cache, created at runtime, never committed
 ## License
 
 MIT
+
+## Hosted on AWS (Lambda + CloudFront)
+
+The same code runs as a Lambda function (`sma_tqqq.aws.handler`) behind a
+CloudFront distribution, with the data cache in an S3 bucket named by the
+`SMA_TQQQ_S3_BUCKET` Lambda environment variable. The public handler never
+forces a refetch, answers `/healthz` instantly, and serves stale data with a
+warning rather than hanging when the market sources are down.
+
+After changing the code, redeploy with:
+
+```bash
+scripts/deploy-aws.sh              # update the function code
+scripts/deploy-aws.sh --configure  # also (re)apply handler/timeout/memory
+```
+
+It uses the AWS CLI profile `perso` and region `us-east-1` by default;
+override with `SMA_TQQQ_AWS_PROFILE`, `SMA_TQQQ_AWS_REGION`,
+`SMA_TQQQ_FUNCTION`.

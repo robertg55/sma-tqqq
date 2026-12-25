@@ -205,6 +205,8 @@ def dotcom(tqqq_rows, fred_ndx, fred_ff, wealth):
         "today_gap_exits": {"sig2_day": g2},
         "hold": snap(eq_h, hold),
         "sig2": snap(eq_2, sig2),
-        "series": _thin(fdates, {"hold": eq_h, "sig2": eq_2}),
+        "series": _thin(fdates, {"hold": eq_h, "sig2": eq_2,
+                                 "sma5": [s5[i] * wealth["hold"] / t[0] for i in span],
+                                 "sma218": [s218[i] * wealth["hold"] / t[0] for i in span]}),
         "price_series": price_series,
     }

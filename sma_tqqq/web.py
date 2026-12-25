@@ -17,7 +17,7 @@ PAGE = Template("""<!doctype html>
   color-scheme: dark;
   --page:#0d0d0d; --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#898781;
   --grid:#2c2c2a; --axis:#383835; --border:rgba(255,255,255,0.10);
-  --s1:#3987e5; --s2:#d95926; --s3:#199e70;
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#a173e0;
   --good:#0ca30c; --crit:#d03b3b; --warn:#fab219;
 }
 *{box-sizing:border-box}

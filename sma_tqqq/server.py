@@ -144,6 +144,9 @@ def page_html(force=False, show_refresh=True):
                 ("Hold TQQQ", "--s1", ser["hold"]),
                 ("5/218 signal", "--s3", ser["sig2"]),
             ]
+            if "sma5" in ser:
+                eq_lines.append(("SMA5", "--s2", ser["sma5"]))
+                eq_lines.append(("SMA218", "--s4", ser["sma218"]))
             sec["chart"] = {
                 "lines": eq_lines,
                 "built": chart.build(prefix, ser["dates"], eq_lines, log=True),

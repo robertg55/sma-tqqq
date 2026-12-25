@@ -1,6 +1,6 @@
 """Lambda entry point serving the dashboard behind CloudFront."""
 
-from . import server
+from . import notify, server
 
 CACHE = "public, max-age=60, s-maxage=300"
 
@@ -10,6 +10,8 @@ def _resp(code, body, ctype, cache=CACHE):
 
 
 def handler(event, context):
+    if event.get("action") == "notify":
+        return notify.check()
     path = event.get("rawPath") or "/"
     try:
         if path == "/healthz":

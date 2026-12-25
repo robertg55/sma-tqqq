@@ -142,3 +142,13 @@ def cached(name, ttl_seconds, fetcher, force=False):
         if old:
             return old["payload"], {"fetched_at": old.get("fetched_at", 0), "stale": True, "error": str(e)}
         raise
+
+
+def load_state(name):
+    """Returns a small JSON blob kept alongside the cache, or None."""
+    blob = _load_cache(name)
+    return blob.get("payload") if blob else None
+
+
+def store_state(name, payload):
+    _store_cache(name, {"fetched_at": time.time(), "payload": payload})

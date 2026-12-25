@@ -17,7 +17,7 @@ The page carries its own receipts, recomputed from freshly fetched data:
 - Ten year backtest: the signal and plain buy and hold start with $10,000 on the first session that has a full 218 day warmup, then trade their rules at official closes through today. Shown as a log scale wealth chart plus final wealth, yearly growth, worst drop, time invested and trade counts.
 - Dot-com stress test: the Nasdaq-100's real daily path around its March 2000 peak through the end of 2003 (83% down at the bottom) is replayed with today standing at the exact peak. The whole era series, melt-up year included, is scaled so the peak equals today's prices, which puts both averages where they sat at the top; since scaling moves no crossing, the signal's sell day lands on the same session as in the real tape. TQQQ is simulated at 3 times the daily index move minus the financing costs of that era. A trigger chart shows the melt-up and crash around a today-equals-the-peak divider with the exact sell day, and the text notes how much sooner the sell would come against today's real, much smaller gap. Both strategies enter the crash with their wealth from the ten year backtest.
 
-The 2000 era index and fed funds series come from FRED and are cached in data/ like everything else. The top of the page also has a plain words explainer of TQQQ and the strategy for first time visitors.
+The 2000 era index and fed funds series, and the long index, VIX, CPI and rate histories behind the macro section, come from FRED and are cached in data/ like everything else. The top of the page also has a plain words explainer of TQQQ and the strategy for first time visitors.
 
 ## Quick start
 
@@ -49,6 +49,27 @@ One time setup, all within the free tier at hobby traffic: a private S3 bucket f
 
 Abuse protection is layered so a refresh spammer can neither run up the bill nor get the data API blocked: CloudFront caches every path for 5 minutes and its cache policy drops query strings, so `?refresh=1` never reaches the function (the public handler never forces a refetch anyway, and the page hides the refresh link); reserved concurrency caps the function at 2 parallel runs; and the function URL rejects anything not signed by CloudFront. The upstream APIs see at most one short fetch burst per cache expiry no matter the traffic. AWS has no hard spending cap, so a monthly budget with email alerts covers the rest.
 
+## Macro context: the VIX and inflation
+
+Below the signal cards the page shows two outside gauges the rule ignores, each with what it has historically meant for a 3x Nasdaq-100 fund. The VIX card shows CBOE's delayed quote (FRED's close when the quote is unavailable), its change on the day, where it sits against the past year and against every day since 1990, and its regime. The inflation card shows the latest CPI print as year over year inflation, the reading six months earlier and its trend.
+
+Each card carries a table built from every trading day since 1991: for each regime, the median 3x fund return over the following 12 months, how often that year was positive, the worst case, and the average wealth of the 5/218 signal relative to holding over that year. Before TQQQ existed the fund is simulated from the Nasdaq-100 and fed funds exactly like the crash replay, and inflation is taken as it was known on the day, so each CPI print counts from its publication date. A one line read under each table says what the current regime has meant, and the VIX read flags a one day fear spike. The histories come from FRED and refresh daily.
+
+## Phone alerts when the signal flips
+
+The notifier posts to an [ntfy](https://ntfy.sh) topic, so the phone side is just the ntfy app subscribed to the topic named in `SMA_TQQQ_NTFY_TOPIC`. Pick a long random topic name: anyone who knows it can read and post to it. Nothing else is needed, no account and no extra Python packages.
+
+Each run fetches the latest official closes, compares the signal with the one stored at the previous close, and sends a high priority push when it has flipped, with the close, both averages, the gap and the price that would flip it back. Every close is handled once, so it is safe to run several times an evening. Set `SMA_TQQQ_NTFY_HEARTBEAT=1` to also get a quiet daily message with the current state.
+
+```bash
+python3 -m sma_tqqq.notify --test
+python3 -m sma_tqqq.notify
+```
+
+The first command sends a test push, the second checks the latest close and alerts on a flip.
+
+On AWS, `scripts/install-notify-aws.sh` sets the topic on the function, deploys the code, and creates an EventBridge Scheduler rule that invokes the function with `{"action":"notify"}` on weekdays at 17:30 and 20:30 New York time, the second run covering evenings where the data provider posts the close late. Locally, the same check can run from a cron entry or a systemd timer after the close.
+
 ## Configuration
 
 Copy `.env.example` to `.env` (gitignored) and edit as needed. Everything is optional; defaults are shown.
@@ -60,8 +81,11 @@ Copy `.env.example` to `.env` (gitignored) and edit as needed. Everything is opt
 | SMA_TQQQ_HISTORY_TTL_MINUTES | 30 | How long fetched daily history is reused before refetching. |
 | SMA_TQQQ_QUOTE_TTL_SECONDS | 120 | How long live quotes are reused before refetching. |
 | SMA_TQQQ_S3_BUCKET | (empty) | When set, the JSON cache lives in this S3 bucket instead of data/. Used by the Lambda deployment. |
+| SMA_TQQQ_NTFY_TOPIC | (empty) | ntfy topic that receives signal flip alerts. Alerts are off while it is empty. |
+| SMA_TQQQ_NTFY_SERVER | https://ntfy.sh | ntfy server, for a self hosted instance. |
+| SMA_TQQQ_NTFY_HEARTBEAT | 0 | Set to 1 to also send a low priority daily message with the current state. |
 
-There are no secrets in this project; the .env exists so ports and hosts never need to be committed, and so any future sensitive values have a home that git ignores.
+The ntfy topic is the one value worth keeping out of git, since knowing it is enough to read or spoof the alerts; the .env is gitignored for that reason.
 
 ## Endpoints
 
@@ -78,9 +102,9 @@ Fetched history and quotes are cached as JSON under `data/` (or the S3 bucket wh
 ## Project layout
 
 ```
-sma_tqqq/           the package: config, fetch + cache, stats, chart, html, server
+sma_tqqq/           the package: config, fetch + cache, stats, macro, chart, html, server, notify
 systemd/            service template used by the install script
-scripts/            autostart install and uninstall
+scripts/            autostart install and uninstall, AWS deploy and notifier setup
 data/               local cache, created at runtime, never committed
 ```
 

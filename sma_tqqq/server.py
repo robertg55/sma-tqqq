@@ -7,11 +7,12 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import backtest, chart, config, fred, nasdaq, stats, web
+from . import backtest, chart, config, fred, macro, nasdaq, stats, web
 
 _lock = threading.Lock()
 
 DECADE_TTL = 86400
+MACRO_TTL = 86400
 FRED_TTL = 10 * 365 * 86400
 
 
@@ -22,8 +23,9 @@ def _iso(ts):
 
 
 def gather(force=False):
-    bt_err = dc_err = None
+    bt_err = dc_err = mc_err = None
     tq10 = fred_ndx = fred_ff = None
+    m_ndx = m_ff = m_vix = m_cpi = vix_q = None
     with _lock:
         tq_rows, m_th = nasdaq.cached(
             "tqqq_history", config.history_ttl_seconds(),
@@ -49,8 +51,35 @@ def gather(force=False):
                 lambda: fred.fetch_series("FEDFUNDS", "1998-01-01", "2004-01-31"))
         except Exception as e:
             dc_err = str(e)
+        try:
+            m_ndx, _ = nasdaq.cached(
+                "fred_ndx_full", MACRO_TTL,
+                lambda: fred.fetch_series("NASDAQ100", "1986-01-01", "2099-12-31"))
+            m_ff, _ = nasdaq.cached(
+                "fred_fedfunds_full", MACRO_TTL,
+                lambda: fred.fetch_series("FEDFUNDS", "1985-01-01", "2099-12-31"))
+            m_vix, _ = nasdaq.cached(
+                "fred_vix", MACRO_TTL,
+                lambda: fred.fetch_series("VIXCLS", "1990-01-01", "2099-12-31"))
+            m_cpi, _ = nasdaq.cached(
+                "fred_cpi", MACRO_TTL,
+                lambda: fred.fetch_series("CPIAUCSL", "1989-01-01", "2099-12-31"))
+        except Exception as e:
+            mc_err = str(e)
+        try:
+            vix_q, _ = nasdaq.cached("vix_quote", config.quote_ttl_seconds(), macro.fetch_vix_quote, force)
+        except Exception:
+            vix_q = None
 
     s = stats.compute(tq_rows, tq_q)
+
+    if m_ndx and m_ff and m_vix and m_cpi:
+        try:
+            s["macro"] = macro.compute(m_ndx, m_ff, m_vix, m_cpi, vix_q)
+        except Exception as e:
+            s["macro"] = {"available": False, "error": str(e)}
+    else:
+        s["macro"] = {"available": False, "error": mc_err or "FRED series unavailable"}
 
     if tq10:
         try:

@@ -21,4 +21,5 @@ EOF
 aws lambda update-function-code --profile "$PROFILE" --region "$REGION" \
   --function-name "$FN" --zip-file "fileb://$ZIP" --publish >/dev/null
 rm -f "$ZIP"
+aws lambda wait function-updated --profile "$PROFILE" --region "$REGION" --function-name "$FN"
 echo "deployed $FN in $REGION"

@@ -41,6 +41,11 @@ h2{font-size:16px;margin:22px 0 8px}
   border-left:6px solid var(--warn);border-radius:10px;padding:10px 16px;margin-bottom:12px;
   color:var(--ink2);font-size:13px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:12px;margin-bottom:12px}
+.macro{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:12px}
+.macro table{font-size:12px;width:100%}
+.macro td,.macro th{padding:3px 8px 3px 0}
+.macro tr.cur td{color:var(--ink);font-weight:600;background:rgba(255,255,255,0.05)}
+.read{font-size:13px;color:var(--ink2);line-height:1.55;margin:10px 0 0}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:13px 16px}
 .k{font-size:12px;color:var(--muted);margin-bottom:5px}
 .v{font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}
@@ -84,6 +89,7 @@ $explain_html
 <div class="grid">
 $cards_html
 </div>
+$macro_html
 $charts_html
 $backtest_html
 $dotcom_html
@@ -98,7 +104,7 @@ $dotcom_html
   The signal (TQQQ 5/218): hold TQQQ while its own 5 day average close is above its 218 day average, otherwise cash.
   Decisions use official closes only; the live quote is informational.
   The backtest and the crash replay are simulations under the assumptions stated next to them.
-  Data comes from Nasdaq's public API (and FRED for the 2000 era) and is cached locally in data/ (never committed).
+  Data comes from Nasdaq's public API, FRED for the index, VIX, CPI and rate histories, and CBOE for the delayed VIX quote; all cached locally in data/ (never committed).
   Page auto refreshes every 5 minutes. A mechanical indicator, not financial advice.
 </footer>
 </div>
@@ -267,6 +273,47 @@ def _dc_table(dc):
     return '<div class="tscroll"><table>%s</table></div>' % "".join(rows)
 
 
+def _macro_table(rows, current, cols):
+    out = ["<tr><th>Regime</th><th>Days</th><th>Next 12m, median</th><th>Positive</th><th>Worst</th><th>Signal vs hold</th></tr>"]
+    for r in rows:
+        cls = ' class="cur"' if r["bucket"] == current else ""
+        if "fwd12m_median_pct" not in r:
+            out.append("<tr%s><td>%s</td><td>%d</td><td colspan=\"4\">too few days</td></tr>" % (cls, r["bucket"], r["days"]))
+            continue
+        out.append("<tr%s><td>%s</td><td>%d</td><td>%s</td><td>%d%%</td><td>%s</td><td>%.2fx</td></tr>" % (
+            cls, r["bucket"], r["days"], _pct(r["fwd12m_median_pct"], 0), round(r["fwd12m_positive_pct"]),
+            _pct(r["fwd12m_worst_pct"], 0), r["signal_vs_hold_12m"]))
+    return '<div class="tscroll"><table>%s</table></div>' % "".join(out)
+
+
+def _macro_section(m):
+    if not m.get("available"):
+        return ('<h2>Macro context</h2><p class="secnote">Unavailable: %s</p>'
+                % html.escape(m.get("error") or "no data"))
+    v, c, smp = m["vix"], m["inflation"], m["sample"]
+    v_label = "VIX, CBOE delayed quote %s" % html.escape(v["when"][:16].replace("T", " ")) if v["live"] else "VIX close, %s" % v["close_date"]
+    v_sub = "%s vs prior close %s &middot; higher than %d%% of days in the past year, %d%% since 1990 &middot; regime %s" % (
+        _pct(v["change_pct"], 0), _n(v["prev_close"]), round(v["pct_rank_1y"]), round(v["pct_rank_all"]), v["bucket"])
+    c_label = "CPI inflation, %s print (published %s)" % (c["month"], c["published"])
+    c_sub = "%s six months earlier, %s &middot; regime %s" % (
+        _n(c["six_months_ago_pct"], 1) + "%" if c["six_months_ago_pct"] is not None else "n/a", c["trend"], c["bucket"])
+    cards = [
+        _card(v_label, _n(v["level"]), v_sub) [:-6] + _macro_table(v["buckets"], v["bucket"], None)
+        + '<p class="read">%s</p></div>' % html.escape(v["read"]),
+        _card(c_label, _n(c["yoy_pct"], 1) + "%", c_sub)[:-6] + _macro_table(c["buckets"], c["bucket"], None)
+        + '<p class="read">%s</p></div>' % html.escape(c["read"]),
+    ]
+    return (
+        "<h2>Macro context: what the VIX and inflation say</h2>"
+        '<p class="secnote">Two outside gauges the rule ignores. For each, the table shows what a 3x Nasdaq-100 fund did over '
+        "the following 12 months on every day since %s that sat in that regime (%s days; a synthetic 3x fund before "
+        "TQQQ existed, built like the crash replay), how often that year was positive (%d%% across all days), the worst "
+        "case, and the average wealth of the 5/218 signal relative to holding over that year. Inflation is taken as it "
+        "was known on the day, so each CPI print counts from its publication.</p>"
+        '<div class="macro">%s</div>' % (smp["start"][:4], format(smp["days"], ","), round(smp["base_positive_pct"]), "".join(cards))
+    )
+
+
 def _backtest_section(bt, prefixes):
     head = "<h2>Backtest: the last ten years</h2>"
     if not bt:
@@ -409,6 +456,7 @@ def render(s, meta, show_refresh=True):
         prefixes.append(prefix)
         charts_html.append(_chart_block(prefix, title, lines, built))
 
+    macro_html = _macro_section(s.get("macro") or {})
     backtest_html = _backtest_section(s.get("backtest") or {}, prefixes)
     dotcom_html = _dotcom_section(s.get("dotcom") or {}, prefixes)
 
@@ -436,6 +484,7 @@ def render(s, meta, show_refresh=True):
         banners_html="\n".join(banners),
         explain_html=EXPLAIN,
         cards_html="\n".join(cards),
+        macro_html=macro_html,
         charts_html="\n".join(charts_html),
         backtest_html=backtest_html,
         dotcom_html=dotcom_html,

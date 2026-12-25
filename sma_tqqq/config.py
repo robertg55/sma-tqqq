@@ -46,3 +46,15 @@ def data_dir():
 
 def s3_bucket():
     return os.environ.get("SMA_TQQQ_S3_BUCKET", "")
+
+
+def ntfy_server():
+    return os.environ.get("SMA_TQQQ_NTFY_SERVER", "https://ntfy.sh")
+
+
+def ntfy_topic():
+    return os.environ.get("SMA_TQQQ_NTFY_TOPIC", "")
+
+
+def ntfy_heartbeat():
+    return os.environ.get("SMA_TQQQ_NTFY_HEARTBEAT", "0") == "1"

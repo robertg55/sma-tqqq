@@ -6,7 +6,7 @@ A tiny web dashboard for a moving average long/flat signal on TQQQ. It runs on y
 
 Quotes and daily closes come from Yahoo Finance's public chart API first. Nasdaq's API, the original source, started rejecting all non-browser clients in mid-December 2026; it stays as a last-resort fallback in case it comes back. Every fetch fails fast (seconds, not minutes), and when every source is down the page still renders instantly from the last good data with a stale warning, instead of hanging.
 
-Optionally, set `SMA_TQQQ_ALPHAVANTAGE_KEY` (free key from [alphavantage.co](https://www.alphavantage.co/support/#api-key), 25 requests/day is plenty here) and Alpha Vantage slots in between the two as a keyed, script-friendly backup. The 2000-era series for the crash replay still come from FRED.
+CNBC's public quote API is the keyless backup: Yahoo first, CNBC second. Optionally, set `SMA_TQQQ_ALPHAVANTAGE_KEY` (free key from [alphavantage.co](https://www.alphavantage.co/support/#api-key), 25 requests/day is plenty here) and Alpha Vantage slots in after those as a keyed backup. The 2000-era series for the crash replay still come from FRED.
 
 ## The rule it implements
 

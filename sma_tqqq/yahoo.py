@@ -19,6 +19,9 @@ HEADERS = {
 
 API = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&range={range}"
 TIMEOUT = 7
+THROTTLE_MEMORY = 300
+
+_throttled_until = 0.0
 
 
 class FetchError(RuntimeError):
@@ -27,17 +30,23 @@ class FetchError(RuntimeError):
 
 def _get_json(url):
     """One attempt, with short retries only on a 429 throttle (a 429 comes
-    back in milliseconds, so waiting it out is cheaper than failing)."""
-    backoff = [2, 5]
+    back in milliseconds, so waiting it out is cheaper than failing). When a
+    429 survives the retries the IP is rate limited for a while, so later
+    calls make a single cheap attempt instead of sleeping through backoffs."""
+    global _throttled_until
+    backoff = [] if time.time() < _throttled_until else [2, 5]
     while True:
         try:
             req = urllib.request.Request(url, headers=HEADERS)
             with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+                _throttled_until = 0.0
                 return json.loads(r.read())
         except urllib.error.HTTPError as e:
             if e.code == 429 and backoff:
                 time.sleep(backoff.pop(0))
                 continue
+            if e.code == 429:
+                _throttled_until = time.time() + THROTTLE_MEMORY
             raise FetchError("yahoo returned HTTP %s" % e.code)
         except Exception as e:
             raise FetchError(str(e))

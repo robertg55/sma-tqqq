@@ -1,9 +1,10 @@
 """Picks a working market data source and owns the file cache.
 
-Yahoo is tried first, Nasdaq second (it rejects scripts since Dec 2026 but
-costs only seconds to try and may come back). When every source fails, a
-short cooldown makes later fetches in the same process fail instantly, so
-the page renders from stale cache in moments instead of stacking timeouts.
+Yahoo is tried first, CNBC second (Yahoo throttles whole IP ranges since Dec
+2026), Nasdaq last (it rejects scripts outright but costs only seconds to
+try and may come back). When every source fails, a short cooldown makes
+later fetches in the same process fail instantly, so the page renders from
+stale cache in moments instead of stacking timeouts.
 
 When SMA_TQQQ_REMOTE_CACHE points at the deployed dashboard, a failed fetch
 also asks that instance for its cache before settling for the local stale
@@ -15,7 +16,7 @@ import json
 import time
 import urllib.request
 
-from . import alphavantage, config, nasdaq, yahoo
+from . import alphavantage, cnbc, config, nasdaq, yahoo
 
 
 class FetchError(RuntimeError):
@@ -45,7 +46,8 @@ def _attempt(tries):
 
 
 def fetch_history(symbol, assetclass, days_back=1100):
-    tries = [("yahoo", lambda: yahoo.fetch_history(symbol, days_back))]
+    tries = [("yahoo", lambda: yahoo.fetch_history(symbol, days_back)),
+             ("cnbc", lambda: cnbc.fetch_history(symbol, days_back))]
     if config.alphavantage_key():
         tries.append(("alphavantage", lambda: alphavantage.fetch_history(symbol, days_back)))
     tries.append(("nasdaq", lambda: nasdaq.fetch_history(symbol, assetclass, days_back)))
@@ -53,7 +55,8 @@ def fetch_history(symbol, assetclass, days_back=1100):
 
 
 def fetch_quote(symbol, assetclass):
-    tries = [("yahoo", lambda: yahoo.fetch_quote(symbol))]
+    tries = [("yahoo", lambda: yahoo.fetch_quote(symbol)),
+             ("cnbc", lambda: cnbc.fetch_quote(symbol))]
     if config.alphavantage_key():
         tries.append(("alphavantage", lambda: alphavantage.fetch_quote(symbol)))
     tries.append(("nasdaq", lambda: nasdaq.fetch_quote(symbol, assetclass)))

@@ -5,7 +5,7 @@ import sys
 import time
 import urllib.request
 
-from . import config, nasdaq, stats
+from . import config, sources, stats
 
 STATE = "notify_state"
 
@@ -40,12 +40,12 @@ def check():
 
     Each official close is handled once, so running this several times an evening is safe.
     """
-    rows, meta = nasdaq.cached(
+    rows, meta = sources.cached(
         "tqqq_history", config.history_ttl_seconds(),
-        lambda: nasdaq.fetch_history("TQQQ", "etf"), force=True)
+        lambda: sources.fetch_history("TQQQ", "etf"), force=True)
     s = stats.compute(rows, None)
     date = s["tqqq"]["date"]
-    prev = nasdaq.load_state(STATE) or {}
+    prev = sources.load_state(STATE) or {}
     now = {"signal": s["signal"], "date": date, "checked_at": time.time()}
     if prev.get("date") == date:
         return {"action": "already handled this close", "date": date, "signal": s["signal"]}
@@ -59,7 +59,7 @@ def check():
         action = "heartbeat sent"
     else:
         action = "no change"
-    nasdaq.store_state(STATE, now)
+    sources.store_state(STATE, now)
     return {"action": action, "date": date, "signal": s["signal"],
             "flip_level": round(s["tqqq_5218"]["flip_level"], 2), "stale": meta.get("stale")}
 

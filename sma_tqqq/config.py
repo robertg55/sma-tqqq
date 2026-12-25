@@ -44,10 +44,6 @@ def data_dir():
     return Path(os.environ.get("SMA_TQQQ_DATA_DIR", str(ROOT / "data")))
 
 
-def s3_bucket():
-    return os.environ.get("SMA_TQQQ_S3_BUCKET", "")
-
-
 def ntfy_server():
     return os.environ.get("SMA_TQQQ_NTFY_SERVER", "https://ntfy.sh")
 
@@ -58,3 +54,7 @@ def ntfy_topic():
 
 def ntfy_heartbeat():
     return os.environ.get("SMA_TQQQ_NTFY_HEARTBEAT", "0") == "1"
+
+
+def alphavantage_key():
+    return os.environ.get("SMA_TQQQ_ALPHAVANTAGE_KEY", "").strip()

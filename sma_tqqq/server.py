@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import backtest, chart, config, fred, macro, nasdaq, stats, web
+from . import backtest, chart, config, fred, macro, sources, stats, web
 
 _lock = threading.Lock()
 
@@ -27,47 +27,47 @@ def gather(force=False):
     tq10 = fred_ndx = fred_ff = None
     m_ndx = m_ff = m_vix = m_cpi = vix_q = None
     with _lock:
-        tq_rows, m_th = nasdaq.cached(
+        tq_rows, m_th = sources.cached(
             "tqqq_history", config.history_ttl_seconds(),
-            lambda: nasdaq.fetch_history("TQQQ", "etf"), force)
+            lambda: sources.fetch_history("TQQQ", "etf"), force)
         try:
-            tq_q, m_tq = nasdaq.cached(
+            tq_q, m_tq = sources.cached(
                 "tqqq_quote", config.quote_ttl_seconds(),
-                lambda: nasdaq.fetch_quote("TQQQ", "etf"), force)
+                lambda: sources.fetch_quote("TQQQ", "etf"), force)
         except Exception as e:
             tq_q, m_tq = None, {"fetched_at": 0, "stale": True, "error": str(e)}
         try:
-            tq10, _ = nasdaq.cached(
+            tq10, _ = sources.cached(
                 "tqqq_history_10y", DECADE_TTL,
-                lambda: nasdaq.fetch_history("TQQQ", "etf", days_back=3645), force)
+                lambda: sources.fetch_history("TQQQ", "etf", days_back=3645), force)
         except Exception as e:
             bt_err = str(e)
         try:
-            fred_ndx, _ = nasdaq.cached(
+            fred_ndx, _ = sources.cached(
                 "fred_ndx_1998_2003", FRED_TTL,
                 lambda: fred.fetch_series("NASDAQ100", "1998-01-01", "2003-12-31"))
-            fred_ff, _ = nasdaq.cached(
+            fred_ff, _ = sources.cached(
                 "fred_fedfunds_1998_2004", FRED_TTL,
                 lambda: fred.fetch_series("FEDFUNDS", "1998-01-01", "2004-01-31"))
         except Exception as e:
             dc_err = str(e)
         try:
-            m_ndx, _ = nasdaq.cached(
+            m_ndx, _ = sources.cached(
                 "fred_ndx_full", MACRO_TTL,
                 lambda: fred.fetch_series("NASDAQ100", "1986-01-01", "2099-12-31"))
-            m_ff, _ = nasdaq.cached(
+            m_ff, _ = sources.cached(
                 "fred_fedfunds_full", MACRO_TTL,
                 lambda: fred.fetch_series("FEDFUNDS", "1985-01-01", "2099-12-31"))
-            m_vix, _ = nasdaq.cached(
+            m_vix, _ = sources.cached(
                 "fred_vix", MACRO_TTL,
                 lambda: fred.fetch_series("VIXCLS", "1990-01-01", "2099-12-31"))
-            m_cpi, _ = nasdaq.cached(
+            m_cpi, _ = sources.cached(
                 "fred_cpi", MACRO_TTL,
                 lambda: fred.fetch_series("CPIAUCSL", "1989-01-01", "2099-12-31"))
         except Exception as e:
             mc_err = str(e)
         try:
-            vix_q, _ = nasdaq.cached("vix_quote", config.quote_ttl_seconds(), macro.fetch_vix_quote, force)
+            vix_q, _ = sources.cached("vix_quote", config.quote_ttl_seconds(), macro.fetch_vix_quote, force)
         except Exception:
             vix_q = None
 
@@ -111,7 +111,8 @@ def gather(force=False):
     return s, meta
 
 
-def build_status(force=False):
+def status_json(force=False):
+    """The /api/status body: the stats without the bulky chart series."""
     s, meta = gather(force)
     out = {k: v for k, v in s.items() if k not in ("chart_series", "charts")}
     for k in ("backtest", "dotcom"):
@@ -122,7 +123,8 @@ def build_status(force=False):
     return json.dumps(out, indent=2)
 
 
-def build_page(force=False, show_refresh=True):
+def page_html(force=False, show_refresh=True):
+    """The full dashboard page."""
     s, meta = gather(force)
     dates = [d for d, _, _, _ in s["chart_series"]]
     lines = [
@@ -181,9 +183,9 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/healthz":
                 self._send(200, "ok", "text/plain; charset=utf-8")
             elif url.path == "/api/status":
-                self._send(200, build_status(force), "application/json")
+                self._send(200, status_json(force), "application/json")
             elif url.path == "/":
-                self._send(200, build_page(force), "text/html; charset=utf-8")
+                self._send(200, page_html(force), "text/html; charset=utf-8")
             else:
                 self._send(404, "not found", "text/plain; charset=utf-8")
         except Exception as e:

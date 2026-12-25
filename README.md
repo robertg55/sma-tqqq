@@ -88,6 +88,7 @@ Copy `.env.example` to `.env` (gitignored) and edit as needed. Everything is opt
 | SMA_TQQQ_QUOTE_TTL_SECONDS | 120 | How long live quotes are reused before refetching. |
 | SMA_TQQQ_DATA_DIR | ./data | Where fetched data is cached. |
 | SMA_TQQQ_ALPHAVANTAGE_KEY | (unset) | Optional Alpha Vantage key, used as a backup data source. |
+| SMA_TQQQ_REMOTE_CACHE | (empty) | URL of the deployed dashboard. When every direct source fails, the local server pulls that instance's cache, so a Yahoo rate limit on the home IP does not stale the page. |
 | SMA_TQQQ_S3_BUCKET | (empty) | Lambda only: S3 bucket the cache files sync to between invocations. |
 | SMA_TQQQ_NTFY_TOPIC | (empty) | ntfy topic that receives signal flip alerts. Alerts are off while it is empty. |
 | SMA_TQQQ_NTFY_SERVER | https://ntfy.sh | ntfy server, for a self hosted instance. |

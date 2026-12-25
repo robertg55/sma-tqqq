@@ -58,3 +58,7 @@ def ntfy_heartbeat():
 
 def alphavantage_key():
     return os.environ.get("SMA_TQQQ_ALPHAVANTAGE_KEY", "").strip()
+
+
+def remote_cache_url():
+    return os.environ.get("SMA_TQQQ_REMOTE_CACHE", "").strip()

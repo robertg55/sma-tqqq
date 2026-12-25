@@ -4,10 +4,16 @@ Yahoo is tried first, Nasdaq second (it rejects scripts since Dec 2026 but
 costs only seconds to try and may come back). When every source fails, a
 short cooldown makes later fetches in the same process fail instantly, so
 the page renders from stale cache in moments instead of stacking timeouts.
+
+When SMA_TQQQ_REMOTE_CACHE points at the deployed dashboard, a failed fetch
+also asks that instance for its cache before settling for the local stale
+copy. The Lambda sits on AWS addresses Yahoo does not throttle, so the home
+machine keeps fresh data even while Yahoo rate limits the home IP.
 """
 
 import json
 import time
+import urllib.request
 
 from . import alphavantage, config, nasdaq, yahoo
 
@@ -54,6 +60,23 @@ def fetch_quote(symbol, assetclass):
     return _attempt(tries)
 
 
+def _remote_cache(name):
+    """Fetches one cache blob from the deployed dashboard, or returns None."""
+    base = config.remote_cache_url()
+    if not base:
+        return None
+    url = base.rstrip("/") + "/api/cache/" + name
+    try:
+        req = urllib.request.Request(url, headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            blob = json.loads(r.read())
+    except Exception:
+        return None
+    if isinstance(blob, dict) and "payload" in blob and "fetched_at" in blob:
+        return blob
+    return None
+
+
 def cached(name, ttl_seconds, fetcher, force=False):
     """Serves from the file cache while fresh; falls back to stale on failure."""
     path = config.data_dir() / (name + ".json")
@@ -72,8 +95,15 @@ def cached(name, ttl_seconds, fetcher, force=False):
         path.write_text(json.dumps({"fetched_at": now, "payload": payload}))
         return payload, {"fetched_at": now, "stale": False, "error": None}
     except Exception as e:
+        remote = _remote_cache(name)
+        if remote and remote.get("fetched_at", 0) > (old or {}).get("fetched_at", 0):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(remote))
+            old = remote
         if old:
-            return old["payload"], {"fetched_at": old.get("fetched_at", 0), "stale": True, "error": str(e)}
+            stale = now - old.get("fetched_at", 0) >= ttl_seconds
+            return old["payload"], {"fetched_at": old.get("fetched_at", 0), "stale": stale,
+                                    "error": str(e) if stale else None}
         raise
 
 

@@ -94,6 +94,16 @@ def handler(event, context):
     if path == "/healthz":
         return _resp(200, "ok", "text/plain; charset=utf-8")
 
+    if path.startswith("/api/cache/"):
+        name = path.rsplit("/", 1)[1]
+        if name + ".json" not in CACHE_FILES or name == "notify_state":
+            return _resp(404, "not found", "text/plain; charset=utf-8")
+        _pull_cache()
+        blob = DATA_DIR / (name + ".json")
+        if not blob.exists():
+            return _resp(404, "no cache for %s" % name, "text/plain; charset=utf-8")
+        return _resp(200, blob.read_text(), "application/json", cacheable=True)
+
     from . import server  # imported here so DATA_DIR is set first
 
     started = time.time()
